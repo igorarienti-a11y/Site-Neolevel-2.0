@@ -4,6 +4,9 @@
 
 const META_PIXEL_ID      = "SEU_PIXEL_ID_AQUI";
 const META_ACCESS_TOKEN  = "SEU_ACCESS_TOKEN_AQUI";
+const META_TEST_CODE     = "";  // cola aqui o test_event_code da Meta (ex: "TEST12345") só durante debug — depois deixa vazio
+
+const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 
 const STATUS_EVENTS = {
   'Frio':           'LeadFrio',
@@ -22,61 +25,193 @@ const ENABLE_LOGS = true;
 
 
 // ==========================================
+// TRIGGER — onOpen
+// Registra menu de utilitários na planilha
+// ==========================================
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Leads')
+    .addItem('Formatar + Reordenar todos', 'formatarTodosLeads')
+    .addItem('Preencher Event IDs ausentes', 'preencherEventIDsAusentes')
+    .addItem('Enviar linha selecionada como Lead', 'enviarLinhaSelecionadaComoLead')
+    .addItem('Limpar Data ISO inválido',   'limparDataISOInvalido')
+    .addItem('Configurar planilha',        'configurarTudo')
+    .addItem('Testar envio CAPI',          'testarEnvio')
+    .addItem('Diagnóstico',                'diagnosticar')
+    .addItem('Limpar cache Meta',          'limparCache')
+    .addToUi();
+}
+
+function enviarLinhaSelecionadaComoLead() {
+  const ui = SpreadsheetApp.getUi();
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Leads');
+  if (!sheet) { ui.alert('Aba "Leads" não encontrada.'); return; }
+
+  const activeSheet = SpreadsheetApp.getActiveSheet();
+  if (activeSheet.getName() !== 'Leads') {
+    ui.alert('Selecione uma célula na aba "Leads" antes.');
+    return;
+  }
+
+  const row = activeSheet.getActiveRange().getRow();
+  if (row < 2) { ui.alert('Selecione uma linha de dados (não o cabeçalho).'); return; }
+
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const rowData = sheet.getRange(row, 1, 1, sheet.getLastColumn()).getValues()[0];
+
+  const lead = {};
+  headers.forEach((h, i) => { if (h) lead[h] = rowData[i] ? rowData[i].toString() : ''; });
+
+  if (!lead[EMAIL_FIELD] && !lead[PHONE_FIELD]) {
+    ui.alert('❌ Linha sem email nem telefone — Meta exige pelo menos um.');
+    return;
+  }
+
+  let eventId = lead['Event ID'];
+  if (!eventId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(eventId)) {
+    eventId = gerarUUIDv4();
+    const eventIdCol = headers.indexOf('Event ID') + 1;
+    sheet.getRange(row, eventIdCol).setNumberFormat('@').setValue(eventId);
+    lead['Event ID'] = eventId;
+  }
+
+  PropertiesService.getScriptProperties().deleteProperty('meta_sent_Lead_' + eventId);
+
+  const result = sendToMeta(lead, row, 'Lead', eventId);
+
+  ui.alert(
+    'Envio à Meta — linha ' + row,
+    'Status: ' + (result.success ? '✅ OK (HTTP ' + result.statusCode + ')' : '❌ ' + (result.error || 'HTTP ' + result.statusCode)) + '\n\n' +
+    'Email: ' + (lead[EMAIL_FIELD] || 'N/A') + '\n' +
+    'Telefone: ' + (lead[PHONE_FIELD] || 'N/A') + '\n' +
+    'Event ID: ' + eventId,
+    ui.ButtonSet.OK
+  );
+}
+
+function gerarUUIDv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0;
+    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+  });
+}
+
+function preencherEventIDsAusentes() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Leads');
+  if (!sheet) { SpreadsheetApp.getUi().alert('Aba "Leads" não encontrada.'); return; }
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const eventIdCol = headers.indexOf('Event ID') + 1;
+  if (eventIdCol === 0) { SpreadsheetApp.getUi().alert('Coluna "Event ID" não encontrada.'); return; }
+
+  const range  = sheet.getRange(2, eventIdCol, lastRow - 1, 1);
+  const values = range.getValues();
+  let preenchidos = 0;
+
+  const novos = values.map(([v]) => {
+    const s = String(v || '').trim();
+    if (!s || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) {
+      preenchidos++;
+      return [gerarUUIDv4()];
+    }
+    return [v];
+  });
+
+  range.setNumberFormat('@').setValues(novos);
+  SpreadsheetApp.getUi().alert('✅ ' + preenchidos + ' Event IDs preenchidos.');
+  log('🔑 Event IDs gerados', { quantidade: preenchidos });
+}
+
+
+// ==========================================
 // TRIGGER — onChange
-// Novo lead adicionado pela edge function → move para o topo + envia Lead via CAPI
+// Lead inserido via edge function → move para topo + formata + envia Lead via CAPI
 // ==========================================
 
 function onChange(e) {
-  if (e.changeType !== 'INSERT_ROW') return;
+  if (!e || e.changeType !== 'INSERT_ROW') return;
+
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+  } catch (err) {
+    logError('onChange:lock', err);
+    return;
+  }
 
   try {
-    const sheet = e.source.getActiveSheet();
-    if (!['Leads', 'Pageviews'].includes(sheet.getName())) return;
+    const ss = e.source;
 
-    const lastRow = sheet.getLastRow();
-    if (lastRow <= 2) return;
+    for (const name of ['Leads', 'Pageviews']) {
+      try {
+        const sheet = ss.getSheetByName(name);
+        if (!sheet) { log('⚠️ Sheet não encontrada: ' + name); continue; }
 
-    const rowData = sheet.getRange(lastRow, 1, 1, sheet.getLastColumn()).getValues()[0];
-    const hasData = rowData.some(cell => cell !== '');
-    if (!hasData) return;
+        const lastRow = sheet.getLastRow();
+        if (lastRow < 2) continue;
 
-    sheet.insertRowBefore(2);
-    sheet.getRange(2, 1, 1, sheet.getLastColumn()).setValues([rowData]);
-    sheet.deleteRow(lastRow + 1);
+        const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+        const rowData = sheet.getRange(lastRow, 1, 1, sheet.getLastColumn()).getValues()[0];
 
-    log('↑ Lead movido para o topo', { linhaOrigem: lastRow });
+        const keyCol = name === 'Leads' ? headers.indexOf('Email') : headers.indexOf('Pagina');
+        if (keyCol === -1 || !rowData[keyCol]) continue;
 
-    if (sheet.getName() === 'Leads') {
-      const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-      const lead = {};
-      headers.forEach((h, i) => { if (h) lead[h] = rowData[i] ? rowData[i].toString() : ''; });
-      const result = sendToMeta(lead, 2, 'Lead', lead['Event ID'] || null);
-      log('📊 Lead CAPI', { meta: result.success });
+        // Só processa se o dado é recente (últimos 2 minutos)
+        const dataCel = rowData[headers.indexOf('Data ISO')] || rowData[headers.indexOf('Data')];
+        if (dataCel) {
+          const diff = (new Date() - new Date(dataCel)) / 60000;
+          if (diff > 2) continue;
+        }
+
+        sheet.insertRowBefore(2);
+        sheet.getRange(2, 1, 1, sheet.getLastColumn()).setValues([rowData]);
+        sheet.deleteRow(lastRow + 1);
+        formatarLinha(sheet, 2);
+
+        log('↑ Lead movido para o topo', { sheet: name, linhaOrigem: lastRow });
+
+        if (name === 'Leads') {
+          const formattedRow = sheet.getRange(2, 1, 1, sheet.getLastColumn()).getValues()[0];
+          const lead = {};
+          headers.forEach((h, i) => { if (h) lead[h] = formattedRow[i] ? formattedRow[i].toString() : ''; });
+          const result = sendToMeta(lead, 2, 'Lead', lead['Event ID'] || null, 'website');
+          log('📊 Lead CAPI', { meta: result.success });
+        }
+      } catch (sheetErr) {
+        logError('onChange:' + name, sheetErr);
+      }
     }
-  } catch (err) {
-    logError('onChange', err);
+  } finally {
+    lock.releaseLock();
   }
 }
 
 
 // ==========================================
 // TRIGGER — onEdit
-// Mudança de Status dispara envio para Meta
+// Mudança de Status na aba Leads dispara envio para Meta
 // ==========================================
 
 function onEdit(e) {
+  if (e.range.getNumRows() > 1 || e.range.getNumColumns() > 1) return;
+
+  const sheet = e.source.getActiveSheet();
+  if (sheet.getName() !== 'Leads') return;
+
   const row = e.range.getRow();
   const col = e.range.getColumn();
   if (row === 1) return;
 
   try {
-    const sheet     = e.source.getActiveSheet();
-    const headers   = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-    const statusCol = headers.indexOf(STATUS_FIELD) + 1;
+    const headers     = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const statusCol   = headers.indexOf(STATUS_FIELD) + 1;
+    const statusValue = (e.value || '').toString().trim();
 
-    if (statusCol > 0 && col === statusCol && STATUS_EVENTS[e.value]) {
-      log('🔥 Status → ' + e.value, { linha: row });
-      enviarLeadQualificado(sheet, row, headers, e.value);
+    if (statusCol > 0 && col === statusCol && STATUS_EVENTS[statusValue]) {
+      log('🔥 Status → ' + statusValue, { linha: row });
+      enviarLeadQualificado(sheet, row, headers, statusValue);
     }
   } catch (err) {
     logError('onEdit', err);
@@ -96,7 +231,7 @@ function enviarLeadQualificado(sheet, rowNumber, headers, status) {
   headers.forEach((h, i) => { if (h) lead[h] = rowData[i] ? rowData[i].toString() : ''; });
 
   const eventName = STATUS_EVENTS[status];
-  const result = sendToMeta(lead, rowNumber, eventName);
+  const result = sendToMeta(lead, rowNumber, eventName, lead['Event ID'] || null);
   log('📊 Resultado envio', { linha: rowNumber, evento: eventName, meta: result.success });
   return result;
 }
@@ -106,11 +241,13 @@ function enviarLeadQualificado(sheet, rowNumber, headers, status) {
 // META — Conversions API
 // ==========================================
 
-function sendToMeta(lead, rowNumber, eventName, eventId) {
+function sendToMeta(lead, rowNumber, eventName, eventId, actionSource) {
   try {
-    if (META_PIXEL_ID === 'SEU_PIXEL_ID_AQUI') return { success: false, error: 'Pixel não configurado' };
+    if (META_PIXEL_ID === 'SEU_PIXEL_ID_AQUI')    return { success: false, error: 'Pixel não configurado' };
+    if (META_ACCESS_TOKEN === 'SEU_ACCESS_TOKEN_AQUI') return { success: false, error: 'Token não configurado' };
 
-    const props     = PropertiesService.getScriptProperties();
+    const props = PropertiesService.getScriptProperties();
+    if (!eventId) log('⚠️ Event ID ausente — dedup por rowNumber pode falhar após reordenação', { linha: rowNumber });
     const cachedKey = eventId
       ? 'meta_sent_' + eventName + '_' + eventId
       : 'meta_sent_' + eventName + '_' + rowNumber;
@@ -129,14 +266,16 @@ function sendToMeta(lead, rowNumber, eventName, eventId) {
         event_name:    eventName,
         event_time:    eventTime,
         event_id:      eventId || (eventName + '_' + rowNumber + '_' + eventTime),
-        action_source: 'system_generated',
+        action_source: actionSource || 'system_generated',
         user_data:     userData,
       }]
     };
-    const url = 'https://graph.facebook.com/v19.0/' + META_PIXEL_ID + '/events?access_token=' + META_ACCESS_TOKEN;
+    if (META_TEST_CODE) payload.test_event_code = META_TEST_CODE;
+    const url = 'https://graph.facebook.com/v19.0/' + META_PIXEL_ID + '/events';
     const res = UrlFetchApp.fetch(url, {
       method: 'post',
       contentType: 'application/json',
+      headers: { 'Authorization': 'Bearer ' + META_ACCESS_TOKEN },
       payload: JSON.stringify(payload),
       muteHttpExceptions: true,
     });
@@ -177,10 +316,12 @@ function buildUserData(lead) {
   if (ln)    ud.ln         = [sha256(ln)];
   ud.country               = [sha256('br')];
   if (lead['Event ID'])  ud.external_id = [sha256(lead['Event ID'])];
-  // Cidade vem do formulário (coluna comercial "Cidade")
   if (lead['Cidade'])    ud.ct = [sha256(normalizeCity(lead['Cidade']))];
   if (lead['Estado'])    ud.st = [sha256(lead['Estado'].toLowerCase().substring(0, 2))];
-  if (lead['CEP'])       ud.zp = [sha256(lead['CEP'].replace(/\D/g, ''))];
+  if (lead['CEP']) {
+    const cep = lead['CEP'].toString().replace(/\D/g, '').padStart(8, '0');
+    if (cep.length === 8) ud.zp = [sha256(cep)];
+  }
 
   if (lead['IP'])        ud.client_ip_address = lead['IP'];
   if (lead['Navegador']) ud.client_user_agent  = lead['Navegador'];
@@ -192,25 +333,23 @@ function buildUserData(lead) {
 
 function normalizeName(name) {
   return (name || '')
-    .toLowerCase()
-    .trim()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z\s]/g, '')
-    .trim();
+    .toLowerCase().trim()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z\s]/g, '').trim();
 }
 
 function normalizeCity(city) {
   return (city || '')
     .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z]/g, '');
 }
 
 function sha256(value) {
-  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, value);
-  return bytes.map(b => ('0' + ((b < 0 ? b + 256 : b)).toString(16)).slice(-2)).join('');
+  const str = (value == null ? '' : String(value));
+  if (!str) return '';
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, str);
+  return bytes.map(b => ('0' + (b < 0 ? b + 256 : b).toString(16)).slice(-2)).join('');
 }
 
 function normalizeEmail(email) {
@@ -221,9 +360,10 @@ function normalizePhone(phone) {
   if (!phone) return '';
   let d = phone.toString().replace(/\D/g, '');
   if (d.startsWith('0')) d = d.substring(1);
-  if (d.length === 10 || d.length === 11) return '55' + d;
-  if (d.startsWith('55') && d.length >= 12) return d;
-  return d;
+  if (d.startsWith('55')) return (d.length >= 12 && d.length <= 13) ? d : '';
+  if (d.length === 11) return '55' + d;
+  if (d.length === 10) { log('⚠️ Telefone rejeitado (10 dígitos — fixo ou sem nono dígito): ' + phone); return ''; }
+  return '';
 }
 
 
@@ -232,7 +372,8 @@ function normalizePhone(phone) {
 // ==========================================
 
 function testarEnvio() {
-  const sheet   = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  const sheet   = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Leads');
+  if (!sheet) { SpreadsheetApp.getUi().alert('Aba "Leads" não encontrada.'); return; }
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   const statusCol = headers.indexOf(STATUS_FIELD) + 1;
 
@@ -249,7 +390,12 @@ function testarEnvio() {
   }
 
   const props = PropertiesService.getScriptProperties();
-  props.deleteProperty('meta_sent_' + STATUS_EVENTS[testStatus] + '_' + testRow);
+  const testRowData = sheet.getRange(testRow, 1, 1, headers.length).getValues()[0];
+  const testEventId = testRowData[headers.indexOf('Event ID')] || null;
+  const testCacheKey = testEventId
+    ? 'meta_sent_' + STATUS_EVENTS[testStatus] + '_' + testEventId
+    : 'meta_sent_' + STATUS_EVENTS[testStatus] + '_' + testRow;
+  props.deleteProperty(testCacheKey);
 
   const result = enviarLeadQualificado(sheet, testRow, headers, testStatus);
 
@@ -261,14 +407,24 @@ function testarEnvio() {
   );
 }
 
+function simularOnChange() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  onChange({
+    changeType: 'INSERT_ROW',
+    source: ss
+  });
+  Logger.log('✅ simularOnChange executado — confira os logs acima');
+}
+
 function diagnosticar() {
-  const sheet   = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  const sheet   = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Leads');
+  if (!sheet) { SpreadsheetApp.getUi().alert('Aba "Leads" não encontrada.'); return; }
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
 
-  let quentes = 0;
-  for (let i = 2; i <= sheet.getLastRow(); i++) {
-    if (sheet.getRange(i, headers.indexOf(STATUS_FIELD) + 1).getValue() === 'Quente') quentes++;
-  }
+  const lastRow = sheet.getLastRow();
+  const quentes = lastRow < 2 ? 0 : sheet
+    .getRange(2, headers.indexOf(STATUS_FIELD) + 1, lastRow - 1, 1)
+    .getValues().filter(r => r[0] === 'Quente').length;
 
   SpreadsheetApp.getUi().alert(
     'Diagnóstico — Neolevel',
@@ -313,13 +469,10 @@ const STATUS_TAGS   = [
 ];
 
 // Neolevel — B2C: sem Empresa/Nicho/Marketing Interno
-// Cidade vem do formulário (coluna comercial, col 6)
+// Cidade vem do formulário (coluna comercial)
 const LEADS_HEADERS = [
-  // Comercial (cols 1-10)
   'Mês', 'Data', 'Nome', 'Email', 'Telefone', 'Cidade', 'Idade', 'Estagio', 'Mensagem', 'Status',
-  // UTMs (cols 11-15)
   'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
-  // Advanced Match (cols 16-36)
   'Event ID', 'FBCLID', 'GCLID', 'GBRAID', 'WBRAID', 'TTCLID', 'MSCLKID',
   'FBP', 'FBC', 'Primeiro Nome', 'Sobrenome', 'Pagina', 'Referencia',
   'Idioma', 'Resolucao', 'Fuso Horario', 'IP', 'Navegador', 'Estado', 'CEP',
@@ -333,6 +486,13 @@ const PAGEVIEWS_HEADERS = [
   'FBP', 'FBC', 'Idioma', 'Resolucao', 'Fuso Horario', 'IP', 'Navegador', 'Estado', 'CEP',
   'Data ISO',
 ];
+
+// Índices derivados do array LEADS_HEADERS — imunes a reordenação de colunas
+const COL_MES      = LEADS_HEADERS.indexOf('Mês');
+const COL_DATA     = LEADS_HEADERS.indexOf('Data');
+const COL_TELEFONE = LEADS_HEADERS.indexOf('Telefone');
+const COL_DATAISO  = LEADS_HEADERS.indexOf('Data ISO');
+const NUM_COLS     = LEADS_HEADERS.length;
 
 function configurarTudo() {
   criarAbaSeNaoExiste('Leads');
@@ -382,23 +542,22 @@ function configurarAba(nomeAba, headers, secoes) {
   if (sheet.getFilter()) sheet.getFilter().remove();
   sheet.getRange(1, 1, 1, headers.length).createFilter();
 
+  for (let c = 1; c <= headers.length; c++) sheet.autoResizeColumn(c);
+  SpreadsheetApp.flush();
   for (let c = 1; c <= headers.length; c++) {
-    sheet.autoResizeColumn(c);
     const w = sheet.getColumnWidth(c);
     if (w < 80)  sheet.setColumnWidth(c, 80);
     if (w > 280) sheet.setColumnWidth(c, 280);
   }
 
-  sheet.getRange(1, 1, sheet.getMaxRows(), headers.length).setBorder(
+  sheet.getRange(2, 1, sheet.getMaxRows() - 1, headers.length).setBorder(
     null, null, null, null, true, true, '#CBD5E0', SpreadsheetApp.BorderStyle.SOLID
   );
 
   if (nomeAba === 'Leads') {
-    const sheetHeaders = sheet.getRange(1, 1, 1, headers.length).getValues()[0];
-    const statusCol    = sheetHeaders.indexOf('Status') + 1;
-    log('Status na coluna ' + statusCol);
+    const statusCol = headers.indexOf('Status') + 1;
 
-    sheet.getRange(1, 1, sheet.getMaxRows(), headers.length).clearDataValidations();
+    sheet.getRange(2, 1, sheet.getMaxRows() - 1, headers.length).clearDataValidations();
 
     const statusRange = sheet.getRange(2, statusCol, sheet.getMaxRows() - 1, 1);
     statusRange.setDataValidation(
@@ -421,6 +580,150 @@ function configurarAba(nomeAba, headers, secoes) {
 
 
 // ==========================================
+// FORMATAÇÃO DE LINHAS
+// ==========================================
+
+function formatarTelefoneE164(raw) {
+  if (!raw) return '';
+  let d = raw.toString().replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('0')) d = d.substring(1);
+  if (d.startsWith('55') && d.length >= 12 && d.length <= 13) return '+' + d;
+  if (d.length === 11) return '+55' + d;
+  if (d.length === 10) return '+55' + d;
+  return '+' + d;
+}
+
+function parseDataLocal(val) {
+  if (!val || typeof val !== 'string' || val.trim() === '') return null;
+  const s = val.trim();
+
+  const mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?([+-]\d{2}:\d{2}|Z)?/);
+  if (mIso) {
+    const tz = mIso[7] || 'Z';
+    const tzOffset = tz === 'Z' ? 0 : (() => {
+      const sign = tz[0] === '+' ? 1 : -1;
+      const [h, m] = tz.slice(1).split(':').map(Number);
+      return sign * (h * 60 + m);
+    })();
+    const utcMs = Date.UTC(+mIso[1], +mIso[2] - 1, +mIso[3], +mIso[4], +mIso[5], +(mIso[6] || 0));
+    return new Date(utcMs - tzOffset * 60000);
+  }
+
+  const mBr = s.match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})/);
+  if (mBr) return new Date(+mBr[3], +mBr[2] - 1, +mBr[1], +mBr[4], +mBr[5], 0);
+
+  return null;
+}
+
+function formatarLinha(sheet, row) {
+  const numCols = Math.min(NUM_COLS, sheet.getLastColumn());
+  const values  = sheet.getRange(row, 1, 1, numCols).getValues()[0];
+
+  const telRaw = String(values[COL_TELEFONE] || '').trim();
+  if (telRaw) {
+    const telE164 = formatarTelefoneE164(telRaw);
+    if (telE164 && telE164 !== telRaw) {
+      sheet.getRange(row, COL_TELEFONE + 1).setNumberFormat('@').setValue(telE164);
+    }
+  }
+
+  const dataISORaw = values[COL_DATAISO];
+  const dataRawVal = values[COL_DATA];
+  const dataISO    = String(dataISORaw || '').trim();
+  const dataRaw    = String(dataRawVal || '').trim();
+
+  let dateObj = null;
+
+  if (dataISORaw instanceof Date && !isNaN(dataISORaw)) dateObj = dataISORaw;
+  if (!dateObj && dataRawVal instanceof Date && !isNaN(dataRawVal)) dateObj = dataRawVal;
+
+  if (!dateObj && dataISO) {
+    dateObj = parseDataLocal(dataISO);
+  }
+
+  if (!dateObj && dataRaw) {
+    dateObj = parseDataLocal(dataRaw);
+    if (dateObj && /^\d{4}-\d{2}-\d{2}T/.test(dataRaw)) {
+      sheet.getRange(row, COL_DATAISO + 1).setValue(dataRaw);
+    }
+  }
+
+  if (!dateObj) return;
+
+  const pad  = n => String(n).padStart(2, '0');
+  const yyyy = dateObj.getFullYear();
+  const formatted = `${pad(dateObj.getDate())}/${pad(dateObj.getMonth() + 1)}/${yyyy} ${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+
+  sheet.getRange(row, COL_DATA + 1).setValue(formatted);
+
+  if (!String(values[COL_MES] || '').trim()) {
+    sheet.getRange(row, COL_MES + 1).setValue(MESES[dateObj.getMonth()] + '/' + yyyy);
+  }
+
+  const rowColor = (row % 2 === 0) ? BAND_ODD : BAND_EVEN;
+  sheet.getRange(row, 1, 1, numCols).setBackground(rowColor);
+  sheet.getRange(row, COL_MES + 1).setBackground(MES_BG).setFontColor(MES_FG);
+}
+
+function moverLeadsParaOTopo() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Leads');
+  if (!sheet) return;
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 3) return;
+
+  const actualCols = Math.min(NUM_COLS, sheet.getLastColumn());
+  const data = sheet.getRange(2, 1, lastRow - 1, actualCols).getValues();
+
+  const getTs = row => {
+    const dataVal = row[COL_DATA];
+    const isoVal  = row[COL_DATAISO];
+    if (dataVal instanceof Date && !isNaN(dataVal)) return dataVal.getTime();
+    if (isoVal  instanceof Date && !isNaN(isoVal))  return isoVal.getTime();
+    const d = parseDataLocal(String(dataVal || '').trim())
+           || parseDataLocal(String(isoVal  || '').trim());
+    return d ? d.getTime() : 0;
+  };
+
+  data.sort((a, b) => getTs(b) - getTs(a));
+  sheet.getRange(2, 1, data.length, actualCols).setValues(data);
+
+  for (let i = 0; i < data.length; i++) {
+    const r = i + 2;
+    sheet.getRange(r, 1, 1, actualCols).setBackground((i % 2 === 0) ? BAND_ODD : BAND_EVEN);
+    sheet.getRange(r, COL_MES + 1).setBackground(MES_BG).setFontColor(MES_FG);
+  }
+
+  log('↕ Leads reordenados', { total: data.length });
+}
+
+function limparDataISOInvalido() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Leads');
+  if (!sheet) return;
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+  const range  = sheet.getRange(2, COL_DATAISO + 1, lastRow - 1, 1);
+  const values = range.getValues();
+  const cleared = values.map(([v]) => {
+    const s = String(v || '').trim();
+    return [s && !/^\d{4}-\d{2}-\d{2}T/.test(s) ? '' : v];
+  });
+  range.setValues(cleared);
+  log('🧹 Data ISO inválido limpo');
+}
+
+function formatarTodosLeads() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Leads');
+  if (!sheet) { SpreadsheetApp.getUi().alert('Aba "Leads" não encontrada.'); return; }
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+  for (let i = 2; i <= lastRow; i++) formatarLinha(sheet, i);
+  moverLeadsParaOTopo();
+  SpreadsheetApp.getUi().alert('✅ ' + (lastRow - 1) + ' leads formatados e reordenados.');
+}
+
+
+// ==========================================
 // UTILITÁRIOS
 // ==========================================
 
@@ -430,5 +733,5 @@ function log(msg, data) {
 }
 
 function logError(ctx, err) {
-  Logger.log('[ERRO] ' + ctx + ': ' + err.toString());
+  Logger.log('[ERRO] ' + ctx + ': ' + err.toString() + (err.stack ? '\n' + err.stack : ''));
 }

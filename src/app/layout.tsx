@@ -3,6 +3,7 @@ import Script from "next/script";
 import "./globals.css";
 import { SmoothScroll } from "@/components/SmoothScroll";
 import { PageviewBeacon } from "@/components/PageviewBeacon";
+import { TypebotBubble } from "@/components/TypebotBubble";
 
 export const metadata: Metadata = {
   title: "Neolevel | Business School para Jovens empreendedores e sucessores",
@@ -67,6 +68,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
           </>
         )}
         <PageviewBeacon />
+        <TypebotBubble />
         <SmoothScroll>{children}</SmoothScroll>
       </body>
     </html>
