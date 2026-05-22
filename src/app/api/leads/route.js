@@ -5,16 +5,14 @@ const SHEET_NAME      = 'Leads';
 const SHEET_PAGEVIEWS = 'Pageviews';
 const META_API_VER    = 'v19.0';
 
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
 
-function getCorsHeaders(origin) {
-  const allowed = ALLOWED_ORIGINS.length === 0 || ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
-  return {
-    'Access-Control-Allow-Origin': allowed || '*',
-    'Access-Control-Allow-Headers': 'content-type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Vary': 'Origin',
-  };
+function getCorsHeaders() {
+  return CORS_HEADERS;
 }
 
 async function getAccessToken(serviceAccountKey) {
@@ -173,8 +171,7 @@ function getLocalDate() {
 }
 
 export async function POST(req) {
-  const origin = req.headers.get('origin') || '';
-  const corsHeaders = getCorsHeaders(origin);
+  const corsHeaders = getCorsHeaders();
 
   try {
     const d    = await req.json();
@@ -326,7 +323,6 @@ export async function POST(req) {
   }
 }
 
-export async function OPTIONS(req) {
-  const origin = req.headers.get('origin') || '';
-  return new Response(null, { headers: getCorsHeaders(origin) });
+export async function OPTIONS() {
+  return new Response(null, { status: 204, headers: getCorsHeaders() });
 }
