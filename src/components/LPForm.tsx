@@ -125,7 +125,7 @@ export function LPForm() {
 
       if (typeof window !== "undefined") {
         (window as any).dataLayer = (window as any).dataLayer || [];
-        (window as any).dataLayer.push({ event: "send_form" });
+        (window as any).dataLayer.push({ event: "send_form", event_id: browser.event_id });
       }
 
       setSent(true);

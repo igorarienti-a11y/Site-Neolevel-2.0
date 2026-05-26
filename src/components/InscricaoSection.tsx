@@ -124,10 +124,10 @@ export function InscricaoSection() {
         (window as any).fbq("track", "Lead", {}, { eventID: browser.event_id });
       }
 
-      // GTM dataLayer — conversão de formulário
+      // GTM dataLayer — conversão de formulário (event_id para dedup no GTM)
       if (typeof window !== "undefined") {
         (window as any).dataLayer = (window as any).dataLayer || [];
-        (window as any).dataLayer.push({ event: "send_form" });
+        (window as any).dataLayer.push({ event: "send_form", event_id: browser.event_id });
       }
 
       setSent(true);
