@@ -37,6 +37,17 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" className="h-full">
       <body className="min-h-full antialiased" suppressHydrationWarning>
+        {/* Google tag (gtag.js) — só config, sem evento de conversão (leads vêm da planilha) */}
+        <Script
+          src="https://www.googletagmanager.com/gtag/js?id=AW-18293573385"
+          strategy="afterInteractive"
+        />
+        <Script id="google-gtag" strategy="afterInteractive">{`
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){dataLayer.push(arguments);}
+          gtag('js', new Date());
+          gtag('config', 'AW-18293573385');
+        `}</Script>
         {process.env.NEXT_PUBLIC_META_PIXEL_ID && (
           <>
             <Script id="meta-pixel" strategy="afterInteractive">{`
