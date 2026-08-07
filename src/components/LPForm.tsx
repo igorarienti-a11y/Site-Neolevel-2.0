@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { motion, useInView } from "framer-motion";
 import { ArrowRight, Loader2, Shield, Users, Clock } from "lucide-react";
+import { reportGadsLead } from "@/lib/gads";
 
 const estagios = [
   "Ainda não tenho negócio, mas quero empreender",
@@ -127,6 +128,8 @@ export function LPForm() {
         (window as any).dataLayer = (window as any).dataLayer || [];
         (window as any).dataLayer.push({ event: "send_form", event_id: browser.event_id });
       }
+
+      reportGadsLead(browser.event_id);
 
       setSent(true);
     } catch (err: any) {

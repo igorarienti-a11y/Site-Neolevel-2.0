@@ -37,7 +37,7 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" className="h-full">
       <body className="min-h-full antialiased" suppressHydrationWarning>
-        {/* Google tag (gtag.js) — só config, sem evento de conversão (leads vêm da planilha) */}
+        {/* Google tag (gtag.js) — o evento de conversão de lead sai em src/lib/gads.ts */}
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=AW-18293573385"
           strategy="afterInteractive"

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { motion, useInView } from "framer-motion";
 import { ArrowRight, Loader2 } from "lucide-react";
+import { reportGadsLead } from "@/lib/gads";
 
 const estagios = [
   "Ainda não tenho negócio, mas quero empreender",
@@ -129,6 +130,9 @@ export function InscricaoSection() {
         (window as any).dataLayer = (window as any).dataLayer || [];
         (window as any).dataLayer.push({ event: "send_form", event_id: browser.event_id });
       }
+
+      // Google Ads — conversão de lead (ação "Lead Formulario Site")
+      reportGadsLead(browser.event_id);
 
       setSent(true);
     } catch (err: any) {
