@@ -487,12 +487,23 @@ const PAGEVIEWS_HEADERS = [
   'Data ISO',
 ];
 
-// Índices derivados do array LEADS_HEADERS — imunes a reordenação de colunas
-const COL_MES      = LEADS_HEADERS.indexOf('Mês');
-const COL_DATA     = LEADS_HEADERS.indexOf('Data');
-const COL_TELEFONE = LEADS_HEADERS.indexOf('Telefone');
-const COL_DATAISO  = LEADS_HEADERS.indexOf('Data ISO');
-const NUM_COLS     = LEADS_HEADERS.length;
+// ⚠️ NUNCA derivar índice de coluna do array LEADS_HEADERS.
+// Ele é o layout de CRIAÇÃO da aba; a aba viva tem colunas inseridas à mão
+// ('COMENTÁRIOS' na posição 11, 'Email Enviado' no fim) e por isso os índices
+// divergem. Ler sempre o cabeçalho vivo — é a única fonte de verdade do layout.
+function colsDe(sheet) {
+  const nCols   = sheet.getLastColumn();
+  const headers = sheet.getRange(1, 1, 1, nCols).getValues()[0]
+                    .map(h => String(h || '').trim());
+  return {
+    nCols:    nCols,
+    headers:  headers,
+    mes:      headers.indexOf('Mês'),
+    data:     headers.indexOf('Data'),
+    telefone: headers.indexOf('Telefone'),
+    dataIso:  headers.indexOf('Data ISO'),
+  };
+}
 
 function configurarTudo() {
   criarAbaSeNaoExiste('Leads');
@@ -617,19 +628,25 @@ function parseDataLocal(val) {
 }
 
 function formatarLinha(sheet, row) {
-  const numCols = Math.min(NUM_COLS, sheet.getLastColumn());
+  const C       = colsDe(sheet);
+  const numCols = C.nCols;
   const values  = sheet.getRange(row, 1, 1, numCols).getValues()[0];
 
-  const telRaw = String(values[COL_TELEFONE] || '').trim();
+  if (C.data === -1 || C.dataIso === -1) {
+    logError('formatarLinha', new Error('Cabeçalho sem "Data" ou "Data ISO" — abortado'));
+    return;
+  }
+
+  const telRaw = C.telefone === -1 ? '' : String(values[C.telefone] || '').trim();
   if (telRaw) {
     const telE164 = formatarTelefoneE164(telRaw);
     if (telE164 && telE164 !== telRaw) {
-      sheet.getRange(row, COL_TELEFONE + 1).setNumberFormat('@').setValue(telE164);
+      sheet.getRange(row, C.telefone + 1).setNumberFormat('@').setValue(telE164);
     }
   }
 
-  const dataISORaw = values[COL_DATAISO];
-  const dataRawVal = values[COL_DATA];
+  const dataISORaw = values[C.dataIso];
+  const dataRawVal = values[C.data];
   const dataISO    = String(dataISORaw || '').trim();
   const dataRaw    = String(dataRawVal || '').trim();
 
@@ -645,7 +662,7 @@ function formatarLinha(sheet, row) {
   if (!dateObj && dataRaw) {
     dateObj = parseDataLocal(dataRaw);
     if (dateObj && /^\d{4}-\d{2}-\d{2}T/.test(dataRaw)) {
-      sheet.getRange(row, COL_DATAISO + 1).setValue(dataRaw);
+      sheet.getRange(row, C.dataIso + 1).setValue(dataRaw);
     }
   }
 
@@ -655,15 +672,15 @@ function formatarLinha(sheet, row) {
   const yyyy = dateObj.getFullYear();
   const formatted = `${pad(dateObj.getDate())}/${pad(dateObj.getMonth() + 1)}/${yyyy} ${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
 
-  sheet.getRange(row, COL_DATA + 1).setValue(formatted);
+  sheet.getRange(row, C.data + 1).setValue(formatted);
 
-  if (!String(values[COL_MES] || '').trim()) {
-    sheet.getRange(row, COL_MES + 1).setValue(MESES[dateObj.getMonth()] + '/' + yyyy);
+  if (C.mes !== -1 && !String(values[C.mes] || '').trim()) {
+    sheet.getRange(row, C.mes + 1).setValue(MESES[dateObj.getMonth()] + '/' + yyyy);
   }
 
   const rowColor = (row % 2 === 0) ? BAND_ODD : BAND_EVEN;
   sheet.getRange(row, 1, 1, numCols).setBackground(rowColor);
-  sheet.getRange(row, COL_MES + 1).setBackground(MES_BG).setFontColor(MES_FG);
+  if (C.mes !== -1) sheet.getRange(row, C.mes + 1).setBackground(MES_BG).setFontColor(MES_FG);
 }
 
 function moverLeadsParaOTopo() {
@@ -672,16 +689,25 @@ function moverLeadsParaOTopo() {
   const lastRow = sheet.getLastRow();
   if (lastRow < 3) return;
 
-  const actualCols = Math.min(NUM_COLS, sheet.getLastColumn());
+  // ⚠️ TEM que ler/escrever a largura INTEIRA da aba. Ordenar um subconjunto de
+  // colunas desassocia as de fora do resto da linha e embaralha a planilha.
+  const C          = colsDe(sheet);
+  const actualCols = C.nCols;
+  if (C.dataIso === -1) {
+    logError('moverLeadsParaOTopo', new Error('Cabeçalho sem "Data ISO" — abortado'));
+    return;
+  }
   const data = sheet.getRange(2, 1, lastRow - 1, actualCols).getValues();
 
+  // `Data ISO` é a fonte de verdade do horário do lead — `Data` é derivada e
+  // já chegou corrompida por edição manual. Ordenar pelo ISO, nunca pela `Data`.
   const getTs = row => {
-    const dataVal = row[COL_DATA];
-    const isoVal  = row[COL_DATAISO];
-    if (dataVal instanceof Date && !isNaN(dataVal)) return dataVal.getTime();
+    const isoVal  = row[C.dataIso];
+    const dataVal = row[C.data];
     if (isoVal  instanceof Date && !isNaN(isoVal))  return isoVal.getTime();
-    const d = parseDataLocal(String(dataVal || '').trim())
-           || parseDataLocal(String(isoVal  || '').trim());
+    if (dataVal instanceof Date && !isNaN(dataVal)) return dataVal.getTime();
+    const d = parseDataLocal(String(isoVal  || '').trim())
+           || parseDataLocal(String(dataVal || '').trim());
     return d ? d.getTime() : 0;
   };
 
@@ -691,7 +717,7 @@ function moverLeadsParaOTopo() {
   for (let i = 0; i < data.length; i++) {
     const r = i + 2;
     sheet.getRange(r, 1, 1, actualCols).setBackground((i % 2 === 0) ? BAND_ODD : BAND_EVEN);
-    sheet.getRange(r, COL_MES + 1).setBackground(MES_BG).setFontColor(MES_FG);
+    if (C.mes !== -1) sheet.getRange(r, C.mes + 1).setBackground(MES_BG).setFontColor(MES_FG);
   }
 
   log('↕ Leads reordenados', { total: data.length });
@@ -702,7 +728,12 @@ function limparDataISOInvalido() {
   if (!sheet) return;
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return;
-  const range  = sheet.getRange(2, COL_DATAISO + 1, lastRow - 1, 1);
+  const C = colsDe(sheet);
+  if (C.dataIso === -1) {
+    logError('limparDataISOInvalido', new Error('Cabeçalho sem "Data ISO" — abortado'));
+    return;
+  }
+  const range  = sheet.getRange(2, C.dataIso + 1, lastRow - 1, 1);
   const values = range.getValues();
   const cleared = values.map(([v]) => {
     const s = String(v || '').trim();
