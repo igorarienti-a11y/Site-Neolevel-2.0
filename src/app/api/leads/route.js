@@ -1,7 +1,8 @@
 export const runtime = 'edge';
 
 const SPREADSHEET_ID  = process.env.NEOLEVEL_SPREADSHEET_ID;
-const SHEET_NAME      = 'Leads';
+// 10/12/2026 (Adaildo): todos os leads (site, /lp2 e Typebot) vão para a aba 2026/2027.
+const SHEET_NAME      = '2026/2027';
 const SHEET_PAGEVIEWS = 'Pageviews';
 
 const CORS_HEADERS = {
@@ -69,6 +70,11 @@ async function getAccessToken(serviceAccountKey) {
   const tokenData = await tokenResponse.json();
   if (!tokenResponse.ok) throw new Error(`Token error: ${tokenData.error_description}`);
   return tokenData.access_token;
+}
+
+// nome da aba em notação A1, codificado para URL (ex.: '2026/2027')
+function a1(nome) {
+  return encodeURIComponent("'" + nome.replace(/'/g, "''") + "'");
 }
 
 function formatPhone(raw) {
@@ -206,7 +212,7 @@ export async function POST(req) {
       throw new Error(`TOKEN_FAIL: ${tokenErr.message}`);
     }
 
-    const headersUrl = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${sheetName}!1:1`;
+    const headersUrl = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${a1(sheetName)}!1:1`;
     const headersRes = await fetch(headersUrl, {
       headers: { 'Authorization': `Bearer ${token}` },
     });
@@ -217,7 +223,7 @@ export async function POST(req) {
 
     const row = headers.map(h => fieldMap[h] ?? '');
 
-    const appendUrl = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${sheetName}!A:A:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
+    const appendUrl = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${a1(sheetName)}!A:A:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
     const res = await fetch(appendUrl, {
       method:  'POST',
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
