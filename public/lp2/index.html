@@ -1027,6 +1027,7 @@ function go(){if(v.classList.contains('playing'))return;v.classList.add('playing
 v.addEventListener('click',go);v.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});})();});
 </script>
 <!-- CHATBOT: mesmo Typebot do site neolevel.com.br (troca de 08.12) -->
+<script src="/chat/fix-imagens.js" defer></script><!-- 14.12: imagens do chat servidas pelo site -->
 <script type="module">
 import Typebot from 'https://cdn.jsdelivr.net/npm/@typebot.io/js@0/dist/web.js';
 window.Typebot = Typebot;

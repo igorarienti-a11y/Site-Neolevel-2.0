@@ -68,7 +68,7 @@ export function TypebotBubble() {
         theme: {
           button: {
             backgroundColor: "#29a71a",
-            customIconSrc: "https://cdn-icons-png.flaticon.com/512/3670/3670051.png",
+            customIconSrc: "/chat/botao.png" /* 14/12: ícone servido pelo próprio site */,
             size: "large",
           },
           chatWindow: { backgroundColor: "#FFFFFF" },
@@ -77,8 +77,14 @@ export function TypebotBubble() {
     `;
     document.body.appendChild(script);
 
+    // 14/12/2026: troca as imagens do chat (servidor do Typebot falha em algumas conexões)
+    const fix = document.createElement("script");
+    fix.src = "/chat/fix-imagens.js";
+    document.body.appendChild(fix);
+
     return () => {
       document.body.removeChild(script);
+      document.body.removeChild(fix);
     };
   }, []);
 
