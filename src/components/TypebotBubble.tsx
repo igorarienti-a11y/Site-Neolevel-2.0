@@ -63,7 +63,7 @@ export function TypebotBubble() {
     script.innerHTML = `
       import Typebot from 'https://cdn.jsdelivr.net/npm/@typebot.io/js@0/dist/web.js';
       Typebot.initBubble({
-        typebot: "neolevel-inscri-o-2026-rnem254",
+        typebot: "neolevel-inscricao", // 14/12: bot recriado no Typebot da Digitha (o antigo era neolevel-inscri-o-2026-rnem254)
         prefilledVariables: ${JSON.stringify(prefilledVariables)},
         theme: {
           button: {
