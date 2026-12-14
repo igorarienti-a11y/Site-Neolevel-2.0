@@ -1,9 +1,27 @@
 export const runtime = 'edge';
 
 const SPREADSHEET_ID  = process.env.NEOLEVEL_SPREADSHEET_ID;
-// 10/12/2026 (Adaildo): todos os leads (site, /lp2 e Typebot) vão para a aba 2026/2027.
-const SHEET_NAME      = '2026/2027';
+// Todos os leads (site, /lp2 e Typebot) vão para a aba de gid 1268216653
+// (criada como "2026/2027" em 10/12; renomeada para "1/27" pela equipe).
+// 14/12/2026: a aba é achada pelo gid, que não muda quando renomeiam a aba.
+const SHEET_GID       = 1268216653;
+const SHEET_NAME      = '1/27'; // reserva, só se a leitura do gid falhar
 const SHEET_PAGEVIEWS = 'Pageviews';
+
+async function resolveLeadsSheetName(token) {
+  try {
+    const r = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}?fields=sheets.properties(sheetId,title)`,
+      { headers: { 'Authorization': `Bearer ${token}` } }
+    );
+    if (r.ok) {
+      const j = await r.json();
+      const s = (j.sheets || []).find(x => x.properties?.sheetId === SHEET_GID);
+      if (s) return s.properties.title;
+    }
+  } catch (_) {}
+  return SHEET_NAME;
+}
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -211,6 +229,8 @@ export async function POST(req) {
     } catch (tokenErr) {
       throw new Error(`TOKEN_FAIL: ${tokenErr.message}`);
     }
+
+    if (sheetName === SHEET_NAME) sheetName = await resolveLeadsSheetName(token);
 
     const headersUrl = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${a1(sheetName)}!1:1`;
     const headersRes = await fetch(headersUrl, {
