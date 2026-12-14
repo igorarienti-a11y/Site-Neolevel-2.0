@@ -68,7 +68,7 @@ export function TypebotBubble() {
         theme: {
           button: {
             backgroundColor: "#29a71a",
-            customIconSrc: "/chat/botao.png" /* 14/12: ícone servido pelo próprio site */,
+            customIconSrc: "${window.location.origin}/chat/botao.png" /* 14/12: ícone servido pelo próprio site */,
             size: "large",
           },
           chatWindow: { backgroundColor: "#FFFFFF" },
