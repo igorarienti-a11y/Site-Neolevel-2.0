@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<!-- 17/12/2026 (Claude/Digitha, pedido de Adaildo): link direto do chatbot, para campanha.
+     Mesmo bot do site (Typebot neolevel-inscricao), mesmo Pixel e mesma tag do Google. -->
+<title>Neolevel · Fale com a gente</title>
+<meta name="description" content="Business school da Academia FIESC, em Florianópolis. Responda algumas perguntas e fale com a equipe da Neolevel.">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="theme-color" content="#00162D">
+<link rel="icon" href="/neolevel-favicon.png">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://typebot.co" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/@typebot.io/js@0/dist/web.js">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;background:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0B1F33}
+header{flex:none;display:flex;justify-content:center;padding:14px 16px;background:#00162D}
+header img{display:block;width:150px;height:auto}
+main{flex:1;min-height:0;width:100%;max-width:760px;margin:0 auto}
+typebot-standard{display:block;width:100%;height:100%}
+.falha{padding:32px 20px;text-align:center;line-height:1.5}
+.falha a{color:#1E73BE;font-weight:600}
+</style>
+<!-- Google tag (mesma do site) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=AW-18293573385"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','AW-18293573385');</script>
+<!-- Meta Pixel (mesmo do site). O evento Lead sai de dentro do bot, só para quem tem idade para a turma. -->
+<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','829438349772314');fbq('track','PageView');</script>
+<noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=829438349772314&ev=PageView&noscript=1" alt=""></noscript>
+</head>
+<body>
+<header><img src="/neolevel-logo.png" width="473" height="126" alt="Neolevel"></header>
+<main id="chat">
+  <typebot-standard></typebot-standard>
+  <noscript><p class="falha">Para conversar por aqui, ative o JavaScript. Ou <a href="https://wa.me/554896690119">fale com a gente no WhatsApp</a>.</p></noscript>
+</main>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const ck = n => { const m = document.cookie.match(new RegExp('(?:^|; )' + n + '=([^;]*)')); return m ? decodeURIComponent(m[1]) : ''; };
+const ler = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (_) { return {}; } };
+const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+const daUrl = ks => Object.fromEntries(ks.filter(k => q.get(k)).map(k => [k, q.get(k)]));
+
+// O anúncio que trouxe a pessoa agora vale mais que uma visita antiga; sem UTM na URL, usa a guardada.
+let utms = daUrl(['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']);
+if (Object.keys(utms).length) gravar('_utms', utms); else utms = ler('_utms');
+let ids = daUrl(['fbclid', 'gclid', 'gbraid', 'wbraid', 'ttclid', 'msclkid']);
+if (Object.keys(ids).length) gravar('_clickids', ids); else ids = ler('_clickids');
+
+const base = {
+  page_url: location.href, referrer: document.referrer, language: navigator.language,
+  screen: screen.width + 'x' + screen.height,
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, user_agent: navigator.userAgent,
+};
+const fbc = ck('_fbc') || (ids.fbclid ? 'fb.1.' + Date.now() + '.' + ids.fbclid : '');
+
+// visita na aba Pageviews, igual ao site e à /lp2
+fetch('/api/leads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+  body: JSON.stringify({ type: 'pageview', ...base, fbp: ck('_fbp'), fbc, utms, ...ids }) }).catch(() => {});
+
+try {
+  const { default: Typebot } = await import('https://cdn.jsdelivr.net/npm/@typebot.io/js@0/dist/web.js');
+  Typebot.initStandard({
+    typebot: 'neolevel-inscricao',
+    prefilledVariables: {
+      utm_source: utms.utm_source || '', utm_medium: utms.utm_medium || '', utm_campaign: utms.utm_campaign || '',
+      utm_term: utms.utm_term || '', utm_content: utms.utm_content || '',
+      FBCLID: ids.fbclid || '', GCLID: ids.gclid || '', GBRAID: ids.gbraid || '', WBRAID: ids.wbraid || '',
+      TTCLID: ids.ttclid || '', MSCLKID: ids.msclkid || '', FBP: ck('_fbp'), FBC: fbc,
+      Pagina: base.page_url, Referencia: base.referrer, Idioma: base.language, Resolucao: base.screen,
+      'Fuso Horario': base.timezone, Navegador: base.user_agent,
+    },
+  });
+} catch (_) {
+  document.getElementById('chat').innerHTML =
+    '<p class="falha">O chat não carregou. <a href="https://wa.me/554896690119">Fale com a gente no WhatsApp</a>.</p>';
+}
+</script>
+</body>
+</html>

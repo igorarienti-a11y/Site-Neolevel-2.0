@@ -7,8 +7,12 @@ const SPREADSHEET_ID  = process.env.NEOLEVEL_SPREADSHEET_ID;
 const SHEET_GID       = 1268216653;
 const SHEET_NAME      = '1/27'; // reserva, só se a leitura do gid falhar
 const SHEET_PAGEVIEWS = 'Pageviews';
+// 17/12/2026 (pedido de Adaildo): quem o chat recusa por idade fica guardado só nesta aba.
+// Não é lead: o Apps Script não lê esta aba, então nada dela vai ao Meta nem ao CRM.
+const MENORES_GID     = 903533152;
+const MENORES_NAME    = 'Leads menores de idade'; // reserva, só se a leitura do gid falhar
 
-async function resolveLeadsSheetName(token) {
+async function resolveSheetName(token, gid, reserva) {
   try {
     const r = await fetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}?fields=sheets.properties(sheetId,title)`,
@@ -16,11 +20,11 @@ async function resolveLeadsSheetName(token) {
     );
     if (r.ok) {
       const j = await r.json();
-      const s = (j.sheets || []).find(x => x.properties?.sheetId === SHEET_GID);
+      const s = (j.sheets || []).find(x => x.properties?.sheetId === gid);
       if (s) return s.properties.title;
     }
   } catch (_) {}
-  return SHEET_NAME;
+  return reserva;
 }
 
 const CORS_HEADERS = {
@@ -148,6 +152,7 @@ export async function POST(req) {
 
     const ts = getLocalDate();
     let sheetName, fieldMap;
+    const menorIdade = d.type === 'menor_idade';
 
     if (d.type === 'pageview') {
       sheetName = SHEET_PAGEVIEWS;
@@ -179,7 +184,7 @@ export async function POST(req) {
         'data iso':     ts.iso,
       };
     } else {
-      sheetName = SHEET_NAME;
+      sheetName = menorIdade ? MENORES_NAME : SHEET_NAME;
       fieldMap = {
         // ── comercial ────────────────────────────
         'mês':          ts.mes,
@@ -187,6 +192,8 @@ export async function POST(req) {
         'nome':         d.name  || '',
         'email':        (d.email || '').toLowerCase().trim(),
         'telefone':     formatPhone(d.phone),
+        // na aba de leads quem preenche esta coluna é o Apps Script; na de menores, é aqui
+        'whatsapp':     menorIdade ? `https://wa.me/${formatPhone(d.phone).slice(1)}` : '',
         'cidade':       d.cidade || '',
         'idade':        d.idade  || '',
         'estagio':      d.estagio || '',
@@ -230,7 +237,8 @@ export async function POST(req) {
       throw new Error(`TOKEN_FAIL: ${tokenErr.message}`);
     }
 
-    if (sheetName === SHEET_NAME) sheetName = await resolveLeadsSheetName(token);
+    if (menorIdade) sheetName = await resolveSheetName(token, MENORES_GID, MENORES_NAME);
+    else if (sheetName === SHEET_NAME) sheetName = await resolveSheetName(token, SHEET_GID, SHEET_NAME);
 
     const headersUrl = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${a1(sheetName)}!1:1`;
     const headersRes = await fetch(headersUrl, {
@@ -243,7 +251,9 @@ export async function POST(req) {
 
     const row = headers.map(h => fieldMap[h] ?? '');
 
-    const appendUrl = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${a1(sheetName)}!A:A:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
+    // Menores: escreve nas linhas vazias já formatadas (linha inserida herdaria o visual do cabeçalho).
+    const insertMode = menorIdade ? 'OVERWRITE' : 'INSERT_ROWS';
+    const appendUrl = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${a1(sheetName)}!A:A:append?valueInputOption=RAW&insertDataOption=${insertMode}`;
     const res = await fetch(appendUrl, {
       method:  'POST',
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
