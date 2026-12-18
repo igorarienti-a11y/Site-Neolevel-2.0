@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, useInView } from "framer-motion";
 import { ArrowRight, ChevronDown } from "lucide-react";
 
@@ -11,6 +11,61 @@ const HeroOrb = dynamic(() => import("./HeroOrb").then((m) => ({ default: m.Hero
 
 const headline = "A próxima geração de líderes está sendo formada aqui";
 const words = headline.split(" ");
+
+// 17/12/2026 (velocidade no celular): a esfera 3D (Three.js) só existe no desktop.
+// Antes o código dela baixava e rodava também no celular, escondido. Agora só carrega
+// em tela >= 768 px, quando o topo está na tela e o navegador fica livre; e pausa
+// a animação quando o topo sai da tela.
+function HeroOrbLazy() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [show, setShow] = useState(false);
+  const [active, setActive] = useState(true);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const mq = window.matchMedia("(min-width: 768px)");
+    let idle: number | undefined;
+    let started = false;
+
+    const io = new IntersectionObserver((entries) => {
+      const visible = entries.some((e) => e.isIntersecting);
+      setActive(visible);
+      if (visible && mq.matches && !started) {
+        started = true;
+        const ric =
+          window.requestIdleCallback ??
+          ((cb: () => void) => window.setTimeout(cb, 300) as unknown as number);
+        idle = ric(() => setShow(true), { timeout: 2500 });
+      }
+    });
+    io.observe(el);
+
+    // quem abre no celular e gira para uma tela larga também recebe a esfera
+    const onChange = () => {
+      if (mq.matches) {
+        io.unobserve(el);
+        io.observe(el);
+      }
+    };
+    mq.addEventListener("change", onChange);
+
+    return () => {
+      io.disconnect();
+      mq.removeEventListener("change", onChange);
+      if (idle !== undefined) {
+        if (window.cancelIdleCallback) window.cancelIdleCallback(idle);
+        else window.clearTimeout(idle);
+      }
+    };
+  }, []);
+
+  return (
+    <div ref={ref} className="absolute inset-0 pointer-events-none hidden md:block">
+      {show && <HeroOrb active={active} />}
+    </div>
+  );
+}
 
 export function HeroSection() {
   const chevronRef = useRef<HTMLDivElement>(null);
@@ -31,7 +86,7 @@ export function HeroSection() {
         }}
       />
 
-      <div className="hidden md:block"><HeroOrb /></div>
+      <HeroOrbLazy />
 
       <div
         className="absolute bottom-0 left-0 right-0 h-32 pointer-events-none"
@@ -41,10 +96,9 @@ export function HeroSection() {
       <div className="relative z-10 w-full max-w-7xl mx-auto px-6 sm:px-10 lg:px-16">
         <div className="flex flex-col items-start gap-3 lg:gap-4 xl:gap-5 w-full md:max-w-[52%]">
 
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1, ease: "easeOut" }}
+          {/* 17/12/2026: selo, título e parágrafo aparecem já na primeira pintura (antes nasciam
+              com opacity:0 e só surgiam depois do JavaScript, o que segurava o LCP no celular) */}
+          <div
             className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border border-[#06F9FA]/25 bg-[#06F9FA]/5"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-[#06F9FA] animate-pulse shrink-0" />
@@ -54,12 +108,9 @@ export function HeroSection() {
             >
               Business School · FIESC
             </span>
-          </motion.div>
+          </div>
 
-          <motion.h1
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.2, ease: "easeOut" }}
+          <h1
             className="text-[1.9rem] sm:text-[2.2rem] md:text-[2.5rem] lg:text-[2.9rem] xl:text-[3.4rem] 2xl:text-[3.8rem] font-bold leading-[1.15]"
             style={{ fontFamily: "Sora, sans-serif" }}
           >
@@ -75,22 +126,16 @@ export function HeroSection() {
                 </span>
               );
             })}
-          </motion.h1>
+          </h1>
 
-          <motion.p
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 1.2, ease: "easeOut" }}
-            className="text-[#D9D9D9] text-sm sm:text-base leading-relaxed max-w-md"
-          >
+          <p className="text-[#D9D9D9] text-sm sm:text-base leading-relaxed max-w-md">
             Business School exclusiva para jovens que querem empreender, liderar ou mesmo suceder a gestão familiar, em negócios de alta performance.
-          </motion.p>
+          </p>
 
-          <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.5, delay: 1.5, ease: "easeOut" }}
-            className="flex flex-wrap items-center gap-3"
+          {/* Botões e números: entrada em CSS puro (hero-fade em globals.css), sem depender do JavaScript */}
+          <div
+            className="hero-fade flex flex-wrap items-center gap-3"
+            style={{ animationDelay: "0.15s" }}
           >
             <a
               href="#inscricao"
@@ -115,12 +160,9 @@ export function HeroSection() {
             >
               Conheça o NEOLEVEL
             </a>
-          </motion.div>
+          </div>
 
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 1.9 }}
+          <div
             className="flex items-center justify-start gap-6 sm:gap-16 flex-wrap mt-3 lg:mt-5 xl:mt-8 w-full"
           >
             {[
@@ -128,12 +170,10 @@ export function HeroSection() {
               { value: "25", label: "vagas por turma" },
               { value: "1.200", label: "horas/aula" },
             ].map((stat, i) => (
-              <motion.div
+              <div
                 key={stat.label}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: 2.0 + i * 0.1 }}
-                className="flex flex-col items-center text-center"
+                className="hero-fade flex flex-col items-center text-center"
+                style={{ animationDelay: `${0.3 + i * 0.1}s` }}
               >
                 <div
                   className="text-2xl sm:text-3xl font-bold"
@@ -144,9 +184,9 @@ export function HeroSection() {
                 <div className="text-[10px] sm:text-xs text-[#D9D9D9]/55 uppercase tracking-widest mt-1">
                   {stat.label}
                 </div>
-              </motion.div>
+              </div>
             ))}
-          </motion.div>
+          </div>
 
         </div>
 

@@ -4,14 +4,15 @@ import { useRef, useMemo, useState, useEffect } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
+// 17/12/2026: avatares em webp 256 px (eram JPG de até 1248 px, ~300 KB cada; desenhados em ~60 px)
 const PHOTO_URLS = [
-  "/avatars/neo1.jpg",  "/avatars/neo2.jpg",  "/avatars/neo3.jpg",  "/avatars/neo4.jpg",
-  "/avatars/neo5.jpg",  "/avatars/neo6.jpg",  "/avatars/neo7.jpg",  "/avatars/neo8.jpg",
-  "/avatars/neo9.jpg",  "/avatars/neo10.jpg", "/avatars/neo11.jpg", "/avatars/neo12.jpg",
-  "/avatars/neo13.jpg", "/avatars/neo14.jpg", "/avatars/neo15.jpg", "/avatars/neo16.jpg",
-  "/avatars/neo17.jpg", "/avatars/neo18.jpg", "/avatars/neo19.jpg", "/avatars/neo20.jpg",
-  "/avatars/neo21.jpg", "/avatars/neo22.jpg", "/avatars/neo23.jpg", "/avatars/neo24.jpg",
-  "/avatars/neo25.jpg", "/avatars/neo26.jpg", "/avatars/neo27.jpg", "/avatars/neo28.jpg",
+  "/avatars/neo1.webp",  "/avatars/neo2.webp",  "/avatars/neo3.webp",  "/avatars/neo4.webp",
+  "/avatars/neo5.webp",  "/avatars/neo6.webp",  "/avatars/neo7.webp",  "/avatars/neo8.webp",
+  "/avatars/neo9.webp",  "/avatars/neo10.webp", "/avatars/neo11.webp", "/avatars/neo12.webp",
+  "/avatars/neo13.webp", "/avatars/neo14.webp", "/avatars/neo15.webp", "/avatars/neo16.webp",
+  "/avatars/neo17.webp", "/avatars/neo18.webp", "/avatars/neo19.webp", "/avatars/neo20.webp",
+  "/avatars/neo21.webp", "/avatars/neo22.webp", "/avatars/neo23.webp", "/avatars/neo24.webp",
+  "/avatars/neo25.webp", "/avatars/neo26.webp", "/avatars/neo27.webp", "/avatars/neo28.webp",
 ];
 
 interface NodeDef {
@@ -265,7 +266,8 @@ function NetworkScene() {
   );
 }
 
-export function HeroOrb() {
+// active=false pausa a animação quando o topo sai da tela (17/12/2026)
+export function HeroOrb({ active = true }: { active?: boolean }) {
   return (
     <div
       style={{
@@ -283,6 +285,7 @@ export function HeroOrb() {
         style={{ width: "100%", height: "100%" }}
         camera={{ position: [0, 0, 14], fov: 65 }}
         gl={{ alpha: true, antialias: true }}
+        frameloop={active ? "always" : "never"}
       >
         <NetworkScene />
       </Canvas>

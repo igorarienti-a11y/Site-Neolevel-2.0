@@ -101,6 +101,59 @@ function FaqItem({ q, a, index }: { q: string; a: string; index: number }) {
   );
 }
 
+// 17/12/2026 (velocidade no celular): o player do YouTube (~1 MB) só carrega no clique.
+// Antes disso fica só a capa do vídeo com o botão de play.
+function YouTubeFacade({ id, title }: { id: string; title: string }) {
+  const [playing, setPlaying] = useState(false);
+
+  if (playing) {
+    return (
+      <iframe
+        src={`https://www.youtube.com/embed/${id}?autoplay=1`}
+        title={title}
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+        allowFullScreen
+        className="w-full h-full"
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => setPlaying(true)}
+      aria-label={`Assistir ao vídeo: ${title}`}
+      className="relative block w-full h-full cursor-pointer group"
+    >
+      <picture>
+        <source type="image/webp" srcSet={`https://i.ytimg.com/vi_webp/${id}/maxresdefault.webp`} />
+        <img
+          src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+      </picture>
+      <span className="absolute inset-0 flex items-center justify-center">
+        <svg
+          viewBox="0 0 68 48"
+          width="68"
+          height="48"
+          aria-hidden="true"
+          className="opacity-90 group-hover:opacity-100 transition-opacity duration-200"
+        >
+          <path
+            d="M66.52,7.74c-0.78-2.93-2.49-5.41-5.42-6.19C55.79,.13,34,0,34,0S12.21,.13,6.9,1.55 C3.97,2.33,2.27,4.81,1.48,7.74C0.06,13.05,0,24,0,24s0.06,10.95,1.48,16.26c0.78,2.93,2.49,5.41,5.42,6.19 C12.21,47.87,34,48,34,48s21.79-0.13,27.1-1.55c2.93-0.78,4.64-3.26,5.42-6.19C67.94,34.95,68,24,68,24S67.94,13.05,66.52,7.74z"
+            fill="#f00"
+          />
+          <path d="M 45,24 27,14 27,34" fill="#fff" />
+        </svg>
+      </span>
+    </button>
+  );
+}
+
 export function FaqSection() {
   const ref = useRef<HTMLDivElement>(null);
   const isInView = useInView(ref, { once: true, amount: 0.2 });
@@ -135,13 +188,7 @@ export function FaqSection() {
           className="mb-10 rounded-xl overflow-hidden"
           style={{ aspectRatio: "16/9", background: "rgba(0,0,0,0.3)" }}
         >
-          <iframe
-            src="https://www.youtube.com/embed/pOw5la4MdDs"
-            title="Neolevel"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-            className="w-full h-full"
-          />
+          <YouTubeFacade id="pOw5la4MdDs" title="Neolevel" />
         </motion.div>
 
         <div className="flex flex-col gap-3">

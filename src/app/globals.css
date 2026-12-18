@@ -86,6 +86,21 @@ textarea {
   }
 }
 
+/* 17/12/2026 (velocidade no celular): entrada do topo em CSS puro.
+   O texto do topo não espera mais o JavaScript para aparecer. */
+@keyframes hero-fade-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes nav-in {
+  from { opacity: 0; transform: translateY(-80px); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hero-fade { animation: hero-fade-up 0.5s ease-out both; }
+  .nav-in { animation: nav-in 0.6s ease-out both; }
+}
+
 /* Honor reduced motion preference */
 @media (prefers-reduced-motion: reduce) {
   *,

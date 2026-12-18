@@ -24,12 +24,10 @@ export function Navbar() {
   }, []);
 
   return (
-    <motion.header
-      initial={{ y: -80, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ duration: 0.6, ease: "easeOut" }}
+    // 17/12/2026: entrada em CSS puro (classe nav-in em globals.css), visível sem esperar o JavaScript
+    <header
       className={cn(
-        "fixed top-0 left-0 right-0 z-50 transition-all duration-300",
+        "nav-in fixed top-0 left-0 right-0 z-50 transition-all duration-300",
         scrolled
           ? "bg-[#12203A]/90 backdrop-blur-md border-b border-[#06F9FA]/10"
           : "bg-transparent"
@@ -105,6 +103,6 @@ export function Navbar() {
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.header>
+    </header>
   );
 }
